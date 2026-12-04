@@ -35,14 +35,16 @@ jobs:
   build-ios:
     # macos-latest is macOS 26 / Xcode 26, whose SDK breaks the
     # flutter_system_proxy plugin's Swift code (CFNetworkExecuteProxyAutoConfigurationURL
-    # no longer returns Unmanaged, so .takeUnretainedValue() fails). Use Xcode 16.
-    runs-on: macos-15
+    # no longer returns Unmanaged, so .takeUnretainedValue() fails). Xcode 16.4
+    # fails the same way, so use Xcode 15 on macos-14.
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 16
+      - name: Select Xcode 15
         run: |
-          XCODE=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_15*.app | sort -V | tail -1)
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
