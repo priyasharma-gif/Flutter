@@ -18,8 +18,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Pinned: newest Flutter needs Gradle 9+, and the flutter_system_proxy
+          # plugin still uses jcenter(), which Gradle 9 removed.
+          flutter-version: 3.32.8
           cache: true
 
+      - run: flutter --version
       - run: flutter pub get
       - run: flutter build apk --debug
 
