@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK and IPA
 
 on:
   push:
@@ -31,3 +31,33 @@ jobs:
         with:
           name: app-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.32.8
+          cache: true
+
+      - run: flutter --version
+      - run: flutter pub get
+
+      # Unsigned release build: TestMu AI re-signs the .ipa with its own
+      # certificate when installing it on a real device. (A debug build
+      # can't be launched on iOS without a debugger attached.)
+      - run: flutter build ios --release --no-codesign
+
+      - name: Package Runner.app as .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry app-release-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-unsigned-ipa
+          path: app-release-unsigned.ipa
