@@ -31,9 +31,9 @@ Future<http.Client> createProxyAwareClient() async {
     'https://example.com',
   );
 
-  final httpClient = HttpClient()
-    ..findProxy = (uri) => proxy
-    ..badCertificateCallback = (cert, host, port) => true; // test builds only
+  final httpClient = HttpClient();
+  httpClient.findProxy = (uri) => proxy;
+  httpClient.badCertificateCallback = (cert, host, port) => true; // test builds only
 
   return IOClient(httpClient);
 }
