@@ -33,9 +33,19 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
 
   build-ios:
-    runs-on: macos-latest
+    # macos-latest is macOS 26 / Xcode 26, whose SDK breaks the
+    # flutter_system_proxy plugin's Swift code (CFNetworkExecuteProxyAutoConfigurationURL
+    # no longer returns Unmanaged, so .takeUnretainedValue() fails). Use Xcode 16.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
 
       - uses: subosito/flutter-action@v2
         with:
