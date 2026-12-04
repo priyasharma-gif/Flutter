@@ -33,18 +33,18 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
 
   build-ios:
-    # macos-latest is macOS 26 / Xcode 26, whose SDK breaks the
-    # flutter_system_proxy plugin's Swift code (CFNetworkExecuteProxyAutoConfigurationURL
-    # no longer returns Unmanaged, so .takeUnretainedValue() fails). Xcode 16.4
-    # fails the same way, so use Xcode 15 on macos-14.
-    runs-on: macos-14
+    # Xcode 16 / 26 SDKs break the flutter_system_proxy plugin's Swift code:
+    # CFNetworkExecuteProxyAutoConfigurationURL no longer returns Unmanaged,
+    # so `.takeUnretainedValue()` on its result fails to compile. Older Xcode
+    # (macos-14) is no longer available on GitHub, so the step below patches
+    # that one call in the downloaded plugin. pubspec.yaml is unchanged.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 15
+      - name: Select Xcode 16
         run: |
-          ls -d /Applications/Xcode*.app
-          XCODE=$(ls -d /Applications/Xcode_15*.app | sort -V | tail -1)
+          XCODE=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
@@ -57,6 +57,13 @@ jobs:
 
       - run: flutter --version
       - run: flutter pub get
+
+      - name: Patch flutter_system_proxy for the current iOS SDK
+        run: |
+          FILE=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -path '*flutter_system_proxy*' -name SwiftFlutterSystemProxyPlugin.swift | head -1)
+          echo "Patching $FILE"
+          sed -i '' 's/}, &context).takeUnretainedValue()/}, \&context)/' "$FILE"
+          grep -n "&context" "$FILE"
 
       # Unsigned release build: TestMu AI re-signs the .ipa with its own
       # certificate when installing it on a real device. (A debug build
