@@ -1,4 +1,7 @@
-name: Build APK and IPA
+name: Build APK and check iOS build
+
+# Uses the flutter_system_proxy fork from pubspec.yaml as-is: no patch steps,
+# exactly what a customer's build would do.
 
 on:
   push:
@@ -6,7 +9,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  # APKs for the device test on TestMu AI (Flutter 3.32.8, this project's Gradle setup).
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,18 +23,16 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Pinned: newest Flutter needs Gradle 9+, and the flutter_system_proxy
-          # plugin still uses jcenter(), which Gradle 9 removed.
           flutter-version: 3.32.8
           cache: true
 
       - run: flutter --version
       - run: flutter pub get
-      # Exactly the document's Step 4 command (a release build, with the flag).
+
+      # Exactly the document's Step 4 command.
       - run: flutter build apk --dart-define=TESTMU_BUILD=true
       - run: cp build/app/outputs/flutter-apk/app-release.apk app-release-testmu-flag.apk
 
-      # Same build without the flag: the certificate line must stay off.
       - run: flutter build apk
       - run: cp build/app/outputs/flutter-apk/app-release.apk app-release-no-flag.apk
 
@@ -41,51 +43,71 @@ jobs:
             app-release-testmu-flag.apk
             app-release-no-flag.apk
 
-  # Compiles the Dart code (App.framework) with Flutter 3.22.2, the version
-  # TestMu AI's signed "Flutter Proxy Awre" sample was built with, so it can
-  # be swapped into that sample. Pushed to the ios-app-framework branch.
-  build-app-framework:
-    runs-on: macos-15
-    permissions:
-      contents: write
+  # A customer on the newest stable Flutter with a freshly created Android
+  # project (current Gradle/AGP). Compile check for the plugin's build.gradle.
+  android-latest-flutter:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 16
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.22.2
+          cache: true
+
+      - run: flutter --version
+      - name: Recreate the android folder with the current Flutter template
+        run: |
+          rm -rf android
+          flutter create --platforms=android --project-name proxy_baseline_app --org com.example .
+          cat android/gradle/wrapper/gradle-wrapper.properties | grep distributionUrl
+      - run: flutter pub get
+      - run: flutter build apk --dart-define=TESTMU_BUILD=true
+
+  # iOS compile check on Xcode 16 (Flutter 3.32.8, this project's iOS setup).
+  ios-xcode16:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.32.8
           cache: true
 
       - run: flutter --version
       - run: flutter pub get
+      - run: flutter build ios --release --no-codesign --dart-define=TESTMU_BUILD=true
 
-      - name: Patch flutter_system_proxy for the current iOS SDK
+  # A customer on the newest stable Flutter and the newest Xcode, with a
+  # freshly created iOS project. Compile check for the plugin's iOS code.
+  ios-latest:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+      - name: Recreate the ios folder with the current Flutter template
         run: |
-          FILE=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -path '*flutter_system_proxy*' -name SwiftFlutterSystemProxyPlugin.swift | head -1)
-          sed -i '' 's/}, &context).takeUnretainedValue()/}, \&context)/' "$FILE"
-          M="$(dirname "$FILE")/FlutterSystemProxyPlugin.m"
-          sed -i '' 's/#import "FlutterPlugin.h"/#import "FlutterSystemProxyPlugin.h"/' "$M"
-          sed -i '' 's/\[SwiftFlutterPlugin registerWithRegistrar/[SwiftFlutterProxyPlugin registerWithRegistrar/' "$M"
-
-      # App.framework is produced early in the Xcode build, so keep going
-      # even if a later native step fails with this older Flutter.
-      - run: flutter build ios --release --no-codesign
-        continue-on-error: true
-
-      - name: Push App.framework to the ios-app-framework branch
-        run: |
-          APPFW=$(find build/ios -path '*iphoneos*' -name App.framework -type d | head -1)
-          echo "Found $APPFW"
-          test -n "$APPFW"
-          mkdir -p /tmp/out && cp -R "$APPFW" /tmp/out/
-          cd /tmp/out
-          git init -q -b ios-app-framework
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          echo "Built from ${GITHUB_SHA} with Flutter 3.22.2" > BUILD_INFO.txt
-          git add -A && git commit -q -m "App.framework from ${GITHUB_SHA}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ios-app-framework
+          rm -rf ios
+          flutter create --platforms=ios --project-name proxy_baseline_app --org com.example .
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign --dart-define=TESTMU_BUILD=true
