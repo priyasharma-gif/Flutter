@@ -2,7 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:logger/logger.dart';
-import 'proxy_client.dart';
+import 'package:proxy_baseline_app/proxy_dio.dart';  // Dio
+import 'package:proxy_baseline_app/proxy_http.dart'; // http
 
 // >>> STEP: after you create lib/proxy_http_client.dart from the document,
 //     import it here, e.g.  import 'proxy_http_client.dart';
@@ -97,7 +98,12 @@ class _HomePageState extends State<HomePage> {
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          const Text(
+            'Build: TESTMU_BUILD = ${bool.fromEnvironment('TESTMU_BUILD')}',
+            style: TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 8),
           Row(children: [
             Expanded(
               child: FilledButton(
