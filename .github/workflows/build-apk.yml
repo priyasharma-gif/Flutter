@@ -2,6 +2,7 @@ name: Build APK and IPA
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -87,3 +88,52 @@ jobs:
         with:
           name: app-release-unsigned-ipa
           path: app-release-unsigned.ipa
+
+  # Compiles the Dart code (App.framework) with Flutter 3.22.2, the version
+  # TestMu AI's signed "Flutter Proxy Awre" sample was built with, so it can
+  # be swapped into that sample. Pushed to the ios-app-framework branch.
+  build-app-framework:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.22.2
+          cache: true
+
+      - run: flutter --version
+      - run: flutter pub get
+
+      - name: Patch flutter_system_proxy for the current iOS SDK
+        run: |
+          FILE=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -path '*flutter_system_proxy*' -name SwiftFlutterSystemProxyPlugin.swift | head -1)
+          sed -i '' 's/}, &context).takeUnretainedValue()/}, \&context)/' "$FILE"
+          M="$(dirname "$FILE")/FlutterSystemProxyPlugin.m"
+          sed -i '' 's/#import "FlutterPlugin.h"/#import "FlutterSystemProxyPlugin.h"/' "$M"
+          sed -i '' 's/\[SwiftFlutterPlugin registerWithRegistrar/[SwiftFlutterProxyPlugin registerWithRegistrar/' "$M"
+
+      # App.framework is produced early in the Xcode build, so keep going
+      # even if a later native step fails with this older Flutter.
+      - run: flutter build ios --release --no-codesign
+        continue-on-error: true
+
+      - name: Push App.framework to the ios-app-framework branch
+        run: |
+          APPFW=$(find build/ios -path '*iphoneos*' -name App.framework -type d | head -1)
+          echo "Found $APPFW"
+          test -n "$APPFW"
+          mkdir -p /tmp/out && cp -R "$APPFW" /tmp/out/
+          cd /tmp/out
+          git init -q -b ios-app-framework
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          echo "Built from ${GITHUB_SHA} with Flutter 3.22.2" > BUILD_INFO.txt
+          git add -A && git commit -q -m "App.framework from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ios-app-framework
