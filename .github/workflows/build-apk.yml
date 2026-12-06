@@ -35,7 +35,8 @@ jobs:
   build-ios:
     # Xcode 16 / 26 SDKs break the flutter_system_proxy plugin's Swift code:
     # CFNetworkExecuteProxyAutoConfigurationURL no longer returns Unmanaged,
-    # so `.takeUnretainedValue()` on its result fails to compile. Older Xcode
+    # so `.takeUnretainedValue()` on its result fails to compile; its
+    # Objective-C file also imports a missing header and a misnamed class. Older Xcode
     # (macos-14) is no longer available on GitHub, so the step below patches
     # that one call in the downloaded plugin. pubspec.yaml is unchanged.
     runs-on: macos-15
@@ -64,6 +65,12 @@ jobs:
           echo "Patching $FILE"
           sed -i '' 's/}, &context).takeUnretainedValue()/}, \&context)/' "$FILE"
           grep -n "&context" "$FILE"
+          # The plugin's Objective-C entry file imports a header that does not
+          # exist and calls the Swift class by the wrong name. Fix both.
+          M="$(dirname "$FILE")/FlutterSystemProxyPlugin.m"
+          sed -i '' 's/#import "FlutterPlugin.h"/#import "FlutterSystemProxyPlugin.h"/' "$M"
+          sed -i '' 's/\[SwiftFlutterPlugin registerWithRegistrar/[SwiftFlutterProxyPlugin registerWithRegistrar/' "$M"
+          cat "$M"
 
       # Unsigned release build: TestMu AI re-signs the .ipa with its own
       # certificate when installing it on a real device. (A debug build
